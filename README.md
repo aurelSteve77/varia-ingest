@@ -54,12 +54,21 @@ Working on `varia-common` at the same time? Keep both clones side by side and ru
 export VARIA_USER_AGENT="Varia research you@example.com"   # required by SEC EDGAR
 uv run varia-ingest list
 uv run varia-ingest fetch calendars ecb_fx online_retail_ii
-uv run varia-ingest fetch olist        # needs the Kaggle CLI and an API token
+uv run varia-ingest fetch olist        # public Kaggle download, no account needed
 ```
 
 ## Status
 
-Scaffold. Phases 0 and 1 of the roadmap.
+Phase 0 done: Olist, Online Retail II, ECB rates and calendars are downloaded, curated and loaded
+into DuckDB (14 views). Each sales source also produces an `orders_flat` table (one row per order
+line: date, region, category, quantity, amount, currency) that `varia-env` generates tasks from:
+
+| Source | Lines | Regions | Categories |
+| --- | --- | --- | --- |
+| Olist | 112,101 | 5 Brazilian macro-regions | top 10 categories + other |
+| Online Retail II | 1,041,669 | 5 countries + other | 7 keyword-based families + other |
+
+SEC EDGAR, OFGL and price indices come in phase 1.
 
 ## Development
 
