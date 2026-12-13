@@ -11,6 +11,17 @@ from varia_ingest.http import PoliteClient
 from varia_ingest.sources.base import Source, SourceInfo
 
 URL = "https://archive.ics.uci.edu/static/public/502/online+retail+ii.zip"
+COUNTRIES = ("United Kingdom", "EIRE", "Germany", "France", "Netherlands")
+# Keyword-based product families: the dataset has no category column.
+FAMILIES = {
+    "christmas": ["CHRISTMAS", "XMAS"],
+    "bags": ["BAG"],
+    "lighting": ["LIGHT", "LANTERN", "CANDLE", "T-LIGHT"],
+    "kitchen": ["MUG", "CUP", "PLATE", "BOWL", "CAKE", "LUNCH", "TEA", "JAR"],
+    "stationery": ["CARD", "WRAP", "PAPER", "NOTEBOOK", "PEN"],
+    "decor": ["SIGN", "FRAME", "HEART", "HANGING", "DECORATION"],
+    "storage": ["BOX", "TIN", "BASKET"],
+}
 
 
 class OnlineRetailII(Source):
@@ -42,4 +53,42 @@ class OnlineRetailII(Source):
         transactions = transactions.rename(
             {c: c.strip().lower().replace(" ", "_") for c in transactions.columns}
         )
-        return {"transactions": transactions}
+        return {"transactions": transactions, "orders_flat": orders_flat(transactions)}
+
+
+def _family(description: pl.Expr) -> pl.Expr:
+    expr: pl.Expr = pl.lit("other")
+    for family, keywords in reversed(list(FAMILIES.items())):
+        expr = (
+            pl.when(description.str.contains("|".join(keywords)))
+            .then(pl.lit(family))
+            .otherwise(expr)
+        )
+    return expr
+
+
+def orders_flat(transactions: pl.DataFrame) -> pl.DataFrame:
+    """One row per invoice line: date, country group, product family, quantity, amount (GBP)."""
+    description = pl.col("description").cast(pl.String).fill_null("").str.to_uppercase()
+    return (
+        transactions.filter(
+            (pl.col("quantity") > 0)
+            & (pl.col("price") > 0)
+            & ~pl.col("invoice").cast(pl.String).str.starts_with("C")
+        )
+        .with_row_index("line")
+        .select(
+            (pl.col("invoice").cast(pl.String) + "-" + pl.col("line").cast(pl.String)).alias(
+                "order_id"
+            ),
+            pl.col("invoicedate").dt.date().alias("order_date"),
+            pl.when(pl.col("country").is_in(COUNTRIES))
+            .then(pl.col("country"))
+            .otherwise(pl.lit("Other"))
+            .alias("region"),
+            _family(description).alias("category"),
+            pl.col("quantity").cast(pl.Float64),
+            (pl.col("quantity") * pl.col("price")).cast(pl.Float64).alias("net_amount"),
+            pl.lit("GBP").alias("currency"),
+        )
+    )
